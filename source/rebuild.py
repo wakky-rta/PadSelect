@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Reassemble PadSelect v0.1.1 and reproduce patch_data.h and delta.json.
+By default, verify the entire official Mk.III v3.1 m3nu.bin before and after
+applying and reversing the patch in memory. No menu file is written.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+SIZE = 0x80000
+BASE = 0x1F500
+ORIGINAL = '5a07494655916c7906f4513d150c70116e001853d273b3a1f61c71f0f3f8c661'
+PATCHED = '472235b88225038ac00e147a6019fcfa127ea85c3cefc58e51b68d00918a2402'
+LEGACY_DELTA = '2afa733ee3b6d52394d2a7a83977d658f458ec71d6e4b5749be9f41cf4323db6'
+RELEASE_DELTA = 'f7964006026c2edb8164d4c3a92d3f857a7fd7880024698eeb8691d5817827c9'
+PROFILE = b'P2SLOT01' + bytes.fromhex('00 28 00 21 00 24 00 22')
+JSL_INIT = bytes.fromhex('22 26 F5 C1')
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def pc_profile(image):
+    return (len(image) == SIZE and image[0x1F516:0x1F526] == PROFILE
+            and image[0xB22A:0xB22E] == JSL_INIT)
+
+
+def assemble():
+    with tempfile.TemporaryDirectory() as work:
+        def run(*args):
+            subprocess.run(args, cwd=work, check=True)
+        run('ca65', str(HERE/'padselect.s'), '-o', 'patch.o')
+        run('ld65', '-C', str(HERE/'padselect.cfg'), 'patch.o', '-Ln', 'labels.txt', '-o', 'patch.bin')
+        lines = (Path(work)/'labels.txt').read_text().splitlines()
+        labels = {n[1:]: int(a, 16) for _, a, n in (s.split() for s in lines)}
+        code = (Path(work)/'patch.bin').read_bytes()
+
+    if (labels['choices'] != 0xF500 or labels['p2slot01'] != 0xF516
+            or labels['init_mode'] != 0xF526 or len(code) > 0x700
+            or code[0x14:0x16] != b'\xff\xff' or code[0x16:0x26] != PROFILE):
+        raise ValueError('Invalid layout or client profile')
+    for symbol in ('init_mode', 'allowed', 'external', 'timeout', 'both_busy'):
+        if not 0xF526 <= labels[symbol] < 0xF500 + len(code):
+            raise ValueError('Invalid code target ' + symbol)
+    print('Labels', {k: hex(v) for k, v in labels.items()})
+
+    def addr(label):
+        return labels[label].to_bytes(2, 'little')
+
+    return [
+        (0xA431, 'e4c5c1', addr('choices') + b'\xc1'),
+        (0xB22A, 'af1210fe', b'\x22' + addr('init_mode') + b'\xc1'),
+        (0xB3A0, 'af1210fe', b'\x22' + addr('allowed') + b'\xc1'),
+        (0x1C675, '688009', b'\x4c' + addr('timeout')),
+        (0x1C6A8, 'afe407ff', b'\x4c' + addr('both_busy') + b'\xea'),
+        (BASE, '00' * len(code), code),
+    ]
+
+
+def verify_image(image, changes):
+    out = bytearray(image)
+    for pos, before, after in changes:
+        if out[pos:pos+len(after)] != bytes.fromhex(before):
+            raise ValueError('Pre-image mismatch at %X' % pos)
+        out[pos:pos+len(after)] = after
+    if pc_profile(image) or not pc_profile(out) or digest(out) != PATCHED:
+        raise ValueError('Invalid client profile or result differs from v0.1.1')
+    for pos, before, after in reversed(changes):
+        if out[pos:pos+len(after)] != after:
+            raise ValueError('Post-image mismatch at %X' % pos)
+        out[pos:pos+len(after)] = bytes.fromhex(before)
+    if out != image:
+        raise ValueError('Reverse verification failed')
+    print('Verified complete official, patched and restored images.')
+
+
+def build(image, *, legacy_delta=False):
+    if legacy_delta:
+        if digest(image) != LEGACY_DELTA:
+            raise ValueError('Need the exact v0.1.0 delta.json')
+    elif len(image) != SIZE or digest(image) != ORIGINAL:
+        raise ValueError('Need the official v3.1 m3nu.bin')
+
+    changes = assemble()
+    if changes[1][2] != JSL_INIT:
+        raise ValueError('Unexpected JSL target')
+    if legacy_delta:
+        # The old delta supplies all five preimages and 387 payload bytes.
+        # The additional 85 zero bytes and the complete patched image hash
+        # were verified against stock at release. Pin the generated delta
+        # below. This path cannot independently validate a whole menu.
+        old = json.loads(image)['changes']
+        if ([(p, b) for p, b, _ in old[:-1]] != [(p, b) for p, b, _ in changes[:-1]]
+                or old[-1][:2] != [BASE, '00' * 387]
+                or old[-1][2][:44] != changes[-1][2][:22].hex()):
+            raise ValueError('Base delta and generated patch disagree')
+        print('Delta-only rebuild. Using published image hashes without testing a menu.')
+    else:
+        verify_image(image, changes)
+
+    delta = {'version': '0.1.1', 'size': SIZE, 'original': ORIGINAL, 'patched': PATCHED,
+             'changes': [[p, b, a.hex()] for p, b, a in changes]}
+    output = json.dumps(delta, indent=2) + '\n'
+    if digest(output.encode('ascii')) != RELEASE_DELTA:
+        raise ValueError('Generated delta does not match v0.1.1')
+    head = ('// SPDX-License-Identifier: GPL-2.0-only\n// Generated by rebuild.py\n#pragma once\n'
+            f'static const char ORIGINAL_SHA[] = "{ORIGINAL}";\n'
+            f'static const char PATCHED_SHA[] = "{PATCHED}";\n'
+            'struct Change { unsigned offset; const char *before; const char *after; };\n'
+            'static const Change CHANGES[] = {\n')
+    head += ''.join('    {0x%xu,"%s","%s"},\n' % (p, b, a.hex()) for p, b, a in changes) + '};\n'
+    count = sum(x != y for _, b, a in changes for x, y in zip(bytes.fromhex(b), a))
+    print('Payload', len(changes[-1][2]), 'bytes. Changed bytes', count)
+    print('Expected patched SHA-256', PATCHED)
+    return head, output
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--legacy-delta', action='store_true',
+                   help='input is the original v0.1.0 delta.json. Reproduce release metadata only.')
+    p.add_argument('source', type=Path, help='official v3.1 m3nu.bin by default')
+    p.add_argument('new_directory', type=Path)
+    args = p.parse_args()
+    try:
+        header, delta = build(args.source.read_bytes(), legacy_delta=args.legacy_delta)
+        args.new_directory.mkdir()
+        for name, data in [('patch_data.h', header), ('delta.json', delta)]:
+            (args.new_directory/name).write_bytes(data.encode('ascii'))
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        p.error(str(exc))
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-2.0-only
+1 24 "app.manifest"
+1 VERSIONINFO
+ FILEVERSION 0,1,2,0
+ PRODUCTVERSION 0,1,2,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x2L
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+   VALUE "FileDescription", "Unofficial SD2SNES+ Mk.III state input selector (patch v0.1.1)\0"
+   VALUE "FileVersion", "0.1.2\0"
+   VALUE "InternalName", "Plus31-PadSelect\0"
+   VALUE "OriginalFilename", "Plus31-PadSelect.exe\0"
+   VALUE "ProductName", "PadSelect Patcher\0"
+   VALUE "ProductVersion", "0.1.2\0"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END
