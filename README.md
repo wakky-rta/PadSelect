@@ -111,6 +111,11 @@ python .\patch.py restore .\patched\sd2snes\m3nu.bin --out .
 
 ビルド済み EXE はプレリリースの Windows 版 ZIP に収録しています。GitHub が自動生成する Source code には含まれません。ファームウェア本体、ゲーム ROM、セーブデータは別途ご用意ください。[SD2SNES+ プロジェクト](https://github.com/ludufre/sd2snes)とは独立したツールです。パッチャー本体は [GPL-2.0-only](COPYING.txt) です。一部の試験には GPL-2.0-or-later または [GPL-3.0-or-later](licenses/GPL-3.0.txt) が適用されます。各ファイルの SPDX 表記と [GCC・MinGW-w64 のライセンス](licenses/)を参照してください。
 
+## 免責事項
+
+- 本プロジェクトの成果物は現状のまま提供されます。ご自身の責任でご利用ください。利用により生じたいかなる損害や不利益についても、法令で認められる範囲で、作者は一切の責任を負わず、補償も行いません。
+- 十分なテストを行っていないため、不具合が残っている可能性があります。不具合をご報告いただいても、返信・調査・修正などの対応ができない場合があります。
+
 ---
 
 # English
@@ -225,3 +230,8 @@ The code never combines button presses across ports. P2-only mode checks the inp
 ### Source and licenses
 
 The pre-release Windows ZIP includes the compiled EXE. The automatic GitHub source archives omit it. Firmware images, game ROMs and saves are excluded from both. PadSelect is independent of the [SD2SNES+ project](https://github.com/ludufre/sd2snes). The patcher is licensed under [GPL-2.0-only](COPYING.txt). Some tests use GPL-2.0-or-later or [GPL-3.0-or-later](licenses/GPL-3.0.txt). See the SPDX identifiers in individual files and the [GCC and MinGW-w64 notices](licenses/).
+
+## Disclaimer
+
+- This project is provided “as is”. Use it at your own risk. To the extent permitted by applicable law, the author accepts no liability and provides no compensation for any damage, loss or other adverse consequences arising from its use.
+- Testing has been limited, and bugs may remain. The author may be unable to respond to bug reports, investigate issues or provide fixes.
